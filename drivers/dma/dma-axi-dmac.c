@@ -204,6 +204,7 @@ static bool axi_dmac_check_addr(struct axi_dmac_chan *chan, dma_addr_t addr)
 	return true;
 }
 
+/* DEBUG ADRV9002 PFSOC - Debug prints in axi_dmac_start_transfer */
 static void axi_dmac_start_transfer(struct axi_dmac_chan *chan)
 {
 	struct axi_dmac *dmac = chan_to_axi_dmac(chan);
@@ -213,24 +214,38 @@ static void axi_dmac_start_transfer(struct axi_dmac_chan *chan)
 	unsigned int flags = 0;
 	unsigned int val;
 
+	/* DEBUG ADRV9002 PFSOC - Check if called from IRQ context */
+	dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: %s: ENTER (in_irq=%d, in_softirq=%d)\n",
+		__func__, in_irq(), in_softirq());
+
 	val = axi_dmac_read(dmac, AXI_DMAC_REG_START_TRANSFER);
-	if (val) /* Queue is full, wait for the next SOT IRQ */
+	if (val) { /* Queue is full, wait for the next SOT IRQ */
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: %s: queue full, waiting for SOT\n", __func__);
 		return;
+	}
 
 	desc = chan->next_desc;
 
 	if (!desc) {
 		vdesc = vchan_next_desc(&chan->vchan);
-		if (!vdesc)
+		if (!vdesc) {
+			/* DEBUG ADRV9002 PFSOC */
+			dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: %s: no descriptor available, EXIT\n", __func__);
 			return;
+		}
 		list_move_tail(&vdesc->node, &chan->active_descs);
 		desc = to_axi_dmac_desc(vdesc);
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: %s: got new descriptor from queue\n", __func__);
 	}
 	sg = &desc->sg[desc->num_submitted];
 
 	/* Already queued in cyclic mode. Wait for it to finish */
 	if (sg->id != AXI_DMAC_SG_UNUSED) {
 		sg->schedule_when_free = true;
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: %s: cyclic mode, waiting for free slot\n", __func__);
 		return;
 	}
 
@@ -274,6 +289,13 @@ static void axi_dmac_start_transfer(struct axi_dmac_chan *chan)
 	axi_dmac_write(dmac, AXI_DMAC_REG_Y_LENGTH, sg->y_len - 1);
 	axi_dmac_write(dmac, AXI_DMAC_REG_FLAGS, flags);
 	axi_dmac_write(dmac, AXI_DMAC_REG_START_TRANSFER, 1);
+
+	/* DEBUG ADRV9002 PFSOC - Print transfer details before starting */
+	dev_info(dmac->dma_dev.dev,
+		"DEBUG_PFSOC: %s: STARTING TRANSFER id=%u dest=0x%pad src=0x%pad len=%u flags=0x%x cyclic=%d\n",
+		__func__, sg->id,
+		&sg->dest_addr, &sg->src_addr,
+		sg->x_len, flags, desc->cyclic);
 }
 
 static struct axi_dmac_desc *axi_dmac_active_desc(struct axi_dmac_chan *chan)
@@ -408,6 +430,7 @@ static bool axi_dmac_transfer_done(struct axi_dmac_chan *chan,
 	return start_next;
 }
 
+/* DEBUG ADRV9002 PFSOC - Debug prints in interrupt handler */
 static irqreturn_t axi_dmac_interrupt_handler(int irq, void *devid)
 {
 	struct axi_dmac *dmac = devid;
@@ -418,6 +441,13 @@ static irqreturn_t axi_dmac_interrupt_handler(int irq, void *devid)
 	if (!pending)
 		return IRQ_NONE;
 
+	/* DEBUG ADRV9002 PFSOC - Log which interrupt(s) fired */
+	dev_info(dmac->dma_dev.dev,
+		"DEBUG_PFSOC: IRQ! pending=0x%02x (SOT=%d, EOT=%d)\n",
+		pending,
+		!!(pending & AXI_DMAC_IRQ_SOT),
+		!!(pending & AXI_DMAC_IRQ_EOT));
+
 	axi_dmac_write(dmac, AXI_DMAC_REG_IRQ_PENDING, pending);
 
 	spin_lock(&dmac->chan.vchan.lock);
@@ -426,12 +456,23 @@ static irqreturn_t axi_dmac_interrupt_handler(int irq, void *devid)
 		unsigned int completed;
 
 		completed = axi_dmac_read(dmac, AXI_DMAC_REG_TRANSFER_DONE);
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev,
+			"DEBUG_PFSOC: EOT interrupt - transfer_done=0x%08x\n", completed);
 		start_next = axi_dmac_transfer_done(&dmac->chan, completed);
 	}
 	/* Space has become available in the descriptor queue */
-	if ((pending & AXI_DMAC_IRQ_SOT) || start_next)
+	if ((pending & AXI_DMAC_IRQ_SOT) || start_next) {
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev,
+			"DEBUG_PFSOC: Starting next transfer (SOT=%d, start_next=%d)\n",
+			!!(pending & AXI_DMAC_IRQ_SOT), start_next);
 		axi_dmac_start_transfer(&dmac->chan);
+	}
 	spin_unlock(&dmac->chan.vchan.lock);
+
+	/* DEBUG ADRV9002 PFSOC */
+	dev_info(dmac->dma_dev.dev, "DEBUG_PFSOC: IRQ handler EXIT\n");
 
 	return IRQ_HANDLED;
 }
@@ -462,17 +503,32 @@ static void axi_dmac_synchronize(struct dma_chan *c)
 	vchan_synchronize(&chan->vchan);
 }
 
+/* DEBUG ADRV9002 PFSOC - Debug prints in issue_pending (DMA enable) */
 static void axi_dmac_issue_pending(struct dma_chan *c)
 {
 	struct axi_dmac_chan *chan = to_axi_dmac_chan(c);
 	struct axi_dmac *dmac = chan_to_axi_dmac(chan);
 	unsigned long flags;
 
+	/* DEBUG ADRV9002 PFSOC - DMA is being enabled here */
+	dev_info(dmac->dma_dev.dev,
+		"DEBUG_PFSOC: %s: ENABLING DMA (writing CTRL=0x%x)\n",
+		__func__, AXI_DMAC_CTRL_ENABLE);
+
 	axi_dmac_write(dmac, AXI_DMAC_REG_CTRL, AXI_DMAC_CTRL_ENABLE);
 
 	spin_lock_irqsave(&chan->vchan.lock, flags);
-	if (vchan_issue_pending(&chan->vchan))
+	if (vchan_issue_pending(&chan->vchan)) {
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev,
+			"DEBUG_PFSOC: %s: descriptors pending, calling start_transfer\n",
+			__func__);
 		axi_dmac_start_transfer(chan);
+	} else {
+		/* DEBUG ADRV9002 PFSOC */
+		dev_info(dmac->dma_dev.dev,
+			"DEBUG_PFSOC: %s: no descriptors pending\n", __func__);
+	}
 	spin_unlock_irqrestore(&chan->vchan.lock, flags);
 }
 

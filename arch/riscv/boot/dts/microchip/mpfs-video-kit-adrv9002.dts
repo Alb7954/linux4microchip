@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/* Copyright (c) 2022 Microchip Technology Inc */
+
+/dts-v1/;
+
+/***********************************************************
+1. Verified against DTS extracted, only phanlde has been removed as it is not required for DTS that uses symbols
+2. Second step has been to compare with Xilinx dts:
+https://github.com/analogdevicesinc/linux/blob/2022_r2_release/arch/arm64/boot/dts/xilinx/zynqmp-zcu102-rev10-adrv9002.dts)
+In fact some properties (e.g clocks, dma-names, spi-bus-connected) refer to a phandle that needs to be recondcted to the 
+proper name, as the DTS exatrcted only reports the number. For example:
+
+axi-adrv9002-rx-lpc@44A00000 {
+			compatible = "adi,axi-adrv9002-rx-1.0";
+			reg = <0x00 0x44a00000 0x00 0x6000>;
+			clocks = <0x18 0x00>; // <-- See here
+			dmas = <0x19 0x00>; // <-- See here
+			dma-names = "rx";
+			spibus-connected = <0x18>; // <-- See here
+			phandle = <0x3c>;
+
+becomes
+
+axi_adrv9002_core_rx1: axi-adrv9002-rx-lpc@44A00000 {
+			compatible = "adi,axi-adrv9002-rx-1.0";
+			reg = <0x00 0x44a00000 0x00 0x6000>;
+			clocks = <&adc0_adrv9002 0>; // <-- See here
+			dmas = <0x19 0x00>;  // <-- See here
+			dma-names = "rx";
+			spibus-connected = <0x18>;  // <-- See here
+********************************************************************************/
+
+#include "mpfs-video-kit.dts"
+
+/ {
+	/* TODO: It shoudl be the AXI clock uesed by AXI DMA */
+	axi_aclk0: axi-aclk0 {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		clock-frequency = <0x5f5e100>; // TODO: it should be 100MHz, verify in LIbero design
+	};
+
+	fpga_axi {
+		interrupt-parent = <&plic>;
+		compatible = "simple-bus";
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		ranges = <0x00 0x40000000 0x00 0x40000000 0x00 0x20000000 0x00 0x60000000 0x00 0x60000000 0x00 0x20000000 0x00 0xe0000000 0x00 0xe0000000 0x00 0x20000000 0x20 0x00 0x20 0x00 0x10 0x00 0x30 0x00 0x30 0x00 0x10 0x00>;
+
+		rx1_dma: dma@44a30000 {
+			compatible = "adi,axi-dmac-1.00.a";
+			reg = <0x00 0x44a30000 0x00 0x1000>;
+			#dma-cells = <0x01>;
+			interrupts = <0x77>;
+			clocks = <&axi_aclk0>;
+
+			adi,channels {
+				#size-cells = <0x00>;
+				#address-cells = <0x01>;
+
+				dma-channel@0 {
+					reg = <0x00>;
+					adi,source-bus-width = <0x40>;
+					adi,source-bus-type = <0x02>;
+					adi,destination-bus-width = <0x40>;
+					adi,destination-bus-type = <0x00>;
+				};
+			};
+		};
+
+		rx2_dma: dma@44a40000 {
+			compatible = "adi,axi-dmac-1.00.a";
+			reg = <0x00 0x44a40000 0x00 0x1000>;
+			#dma-cells = <0x01>;
+			interrupts = <0x76>;
+			clocks = <&axi_aclk0>;
+
+			adi,channels {
+				#size-cells = <0x00>;
+				#address-cells = <0x01>;
+
+				dma-channel@0 {
+					reg = <0x00>;
+					adi,source-bus-width = <0x40>;
+					adi,source-bus-type = <0x02>;
+					adi,destination-bus-width = <0x40>;
+					adi,destination-bus-type = <0x00>;
+				};
+			};
+		};
+
+		tx1_dma: dma@44a50000 {
+			compatible = "adi,axi-dmac-1.00.a";
+			reg = <0x00 0x44a50000 0x00 0x1000>;
+			#dma-cells = <0x01>;
+			interrupts = <0x78>;
+			clocks = <&axi_aclk0>;
+
+			adi,channels {
+				#size-cells = <0x00>;
+				#address-cells = <0x01>;
+
+				dma-channel@0 {
+					reg = <0x00>;
+					adi,source-bus-width = <0x40>;
+					adi,source-bus-type = <0x00>;
+					adi,destination-bus-width = <0x40>;
+					adi,destination-bus-type = <0x02>;
+				};
+			};
+		};
+
+		tx2_dma: dma@44a60000 {
+			compatible = "adi,axi-dmac-1.00.a";
+			reg = <0x00 0x44a60000 0x00 0x1000>;
+			#dma-cells = <0x01>;
+			interrupts = <0x79>;
+			clocks = <&axi_aclk0>;
+
+			adi,channels {
+				#size-cells = <0x00>;
+				#address-cells = <0x01>;
+
+				dma-channel@0 {
+					reg = <0x00>;
+					adi,source-bus-width = <0x40>;
+					adi,source-bus-type = <0x00>;
+					adi,destination-bus-width = <0x40>;
+					adi,destination-bus-type = <0x02>;
+				};
+			};
+		};
+
+		axi_adrv9002_core_rx1: axi-adrv9002-rx-lpc@44A00000 {
+			compatible = "adi,axi-adrv9002-rx-1.0";
+			reg = <0x00 0x44a00000 0x00 0x6000>;
+			clocks = <&adc0_adrv9002 0>;
+			dmas = <&rx1_dma 0>;
+			dma-names = "rx";
+			spibus-connected = <&adc0_adrv9002>;
+		};
+
+		axi_adrv9002_core_tx1:axi-adrv9002-tx-lpc@44A04000 {
+			compatible = "adi,axi-adrv9002-tx-1.0";
+			reg = <0x00 0x44a0a000 0x00 0x2000>;
+			clocks = <&adc0_adrv9002 1>;
+			clock-names = "sampl_clk";
+			dmas = <&tx1_dma 0>;
+			dma-names = "tx";
+			adi,axi-dds-default-scale = <0x800>;
+			adi,axi-dds-default-frequency = <0x1e8480>;
+		};
+
+		axi_adrv9002_core_tdd1: axi-adrv9002-core-tdd1-lpc@44A0C800 {
+			compatible = "adi,axi-tdd-1.00";
+			reg = <0x00 0x44a0c800 0x00 0x400>;
+			clocks = <&axi_aclk0 &adc0_adrv9002 0x02>;
+			clock-names = "s_axi_aclk\0intf_clk";
+			label = "axi-core-tdd-1";
+		};
+
+		axi_adrv9002_core_rx2: axi-adrv9002-rx2-lpc@44A09000 {
+			compatible = "adi,axi-adrv9002-rx2-1.0";
+			reg = <0x00 0x44a09000 0x00 0x1000>;
+			clocks = <&adc0_adrv9002 0x03>;
+			clock-names = "sampl_clk";
+			dmas = <&rx2_dma 0>;
+			dma-names = "rx";
+		};
+
+		axi_adrv9002_core_tx2: axi-adrv9002-tx2-lpc@44A0c000 {
+			compatible = "adi,axi-adrv9002-tx-1.0";
+			reg = <0x00 0x44a0c000 0x00 0x2000>;
+			clocks = <&adc0_adrv9002 0x04>;
+			clock-names = "sampl_clk";
+			dmas = <&tx2_dma 0>;
+			dma-names = "tx";
+			adi,axi-dds-default-scale = <0x800>;
+			adi,axi-dds-default-frequency = <0x1e8480>;
+		};
+
+		axi_adrv9002_core_tdd2: axi-adrv9002-core-tdd2-lpc@44A0cc00 {
+			compatible = "adi,axi-tdd-1.00";
+			reg = <0x00 0x44a0cc00 0x00 0x400>;
+			clocks = <&axi_aclk0 &adc0_adrv9002 5>;
+			clock-names = "s_axi_aclk\0intf_clk";
+			label = "axi-core-tdd-2";
+		};
+
+		axi-sysid-0@450000000 {
+			compatible = "adi,axi-sysid-1.00.a";
+			reg = <0x00 0x45000000 0x00 0x10000>;
+		};
+	};
+};
+		
+#define fmc_spi spi0
+
+#include "adi-adrv9002_mchp.dtsi"
+
+/*
+QUESTA E' DA RIVEDERE CON LA NOSTRA CONFIGURAZIONE
+
+Name		HDL	Linux
+ssi_sync	54	132
+mcs		53	131
+output_enable	52	130
+tx2_enable	51	129
+tx1_enable	50	128
+rx2_enable	49	127
+rx1_enable	48	126
+sm_fan_tach	47	125
+reset_trx	46	124
+mode		45	123
+gp_int		44	122
+dgpio_11	43	121
+dgpio_10	42	120
+dgpio_9		41	119
+dgpio_8		40	118
+dgpio_7		39	117
+dgpio_6		38	116
+dgpio_5		37	115
+dgpio_4		36	114
+dgpio_3		35	113
+dgpio_2		34	112
+dgpio_1		33	111
+dgpio_0		32	110
+*/
+
+/* THis part has been already included in adi-adrv9002_mchp.dtsi while in Xilinx was kept separated*/
+/*
+&adc0_adrv9002 {
+	reset-gpios = <&gpio 124 GPIO_ACTIVE_LOW>;
+};
+*/
